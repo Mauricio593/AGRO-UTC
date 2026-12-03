@@ -17,6 +17,12 @@ import {
 import { BoxPlotController, BoxAndWiskers } from '@sgratzl/chartjs-chart-boxplot';
 import ChartDataLabels from 'chartjs-plugin-datalabels';
 
+// 🎛️ PARÁMETROS AJUSTABLES DE CALIDAD DE IMAGEN
+// Puedes cambiar estos números según la nitidez que necesites:
+// 2 = Calidad estándar | 3 = Alta Definición HD (Recomendado) | 4 = Ultra HD (archivo más pesado)
+const CALIDAD_GRAFICOS = 3; // Controla la nitidez interna de Chart.js
+const ESCALA_PDF = 3;       // Controla la nitidez general de textos y tablas en el PDF
+
 const pluginLetrasANOVA = {
   id: 'letrasAnova',
   afterDatasetsDraw(chart, args, options) {
@@ -148,10 +154,11 @@ const AnalisisEstadistico = ({
   const medias = resultados.datosTabla.map(d => d.media);
   const rangos = resultados.datosTabla.map(d => d.rango);
 
-  // ✅ CORREGIDO: Sin devicePixelRatio forzado para evitar que html2canvas recorte el gráfico
+  // 🎛️ Aplicamos CALIDAD_GRAFICOS mediante devicePixelRatio para mayor nitidez
   const chartOptionsGenericas = {
     responsive: true,
     maintainAspectRatio: false,
+    devicePixelRatio: CALIDAD_GRAFICOS,
     animation: false,
     plugins: { 
       legend: { 
@@ -257,7 +264,8 @@ const AnalisisEstadistico = ({
                 data={chartDataPie} 
                 options={{ 
                   responsive: true,
-                  maintainAspectRatio: false, 
+                  maintainAspectRatio: false,
+                  devicePixelRatio: CALIDAD_GRAFICOS,
                   animation: false,
                   plugins: { legend: { position: 'right', labels: { color: '#111827', font: { size: 11 } } } } 
                 }} 
@@ -290,42 +298,86 @@ const AnalisisEstadistico = ({
     }
   };
 
-  // ✅ CONFIGURACIÓN BALANCEADA: Nitidez sin recortar los gráficos
-  const obtenerOpcionesPDF = () => ({
-    margin:       [0.4, 0.4, 0.4, 0.4],
-    filename:     `Reporte_${nombreVariable.replace(/\s+/g, '_')}.pdf`,
-    image:        { type: 'png', quality: 1 },
-    html2canvas:  { 
-      scale: 2, 
-      useCORS: true, 
-      backgroundColor: '#ffffff',
-      scrollY: 0
-    },
-    jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' },
-    pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] }
-  });
+  // 📸 CONVERSIÓN A PNG HD SIN RECORTES PARA EL PDF
+  const obtenerOpcionesPDF = (elemento) => {
+    // 1. Capturamos cada gráfico actual como una imagen PNG de máxima calidad
+    // junto con su tamaño exacto visible en pantalla
+    const canvasesOriginales = elemento.querySelectorAll('canvas');
+    const imagenesHD = Array.from(canvasesOriginales).map((canvas) => {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        dataUrl: canvas.toDataURL('image/png', 1.0),
+        width: rect.width,
+        height: rect.height
+      };
+    });
 
-  const exportarPDF = () => html2pdf().set(obtenerOpcionesPDF()).from(document.getElementById('documento-reporte')).save();
-  const previsualizarPDF = () => html2pdf().set(obtenerOpcionesPDF()).from(document.getElementById('documento-reporte')).output('bloburl').then(url => window.open(url, '_blank'));
+    return {
+      margin:       [0.35, 0.35, 0.35, 0.35],
+      filename:     `Reporte_${nombreVariable.replace(/\s+/g, '_')}.pdf`,
+      image:        { type: 'png', quality: 1 },
+      html2canvas:  { 
+        scale: ESCALA_PDF, 
+        useCORS: true, 
+        backgroundColor: '#ffffff',
+        scrollY: 0,
+        // 2. Reemplazamos los canvas en la copia temporal del PDF por las imágenes PNG HD
+        // Así evitamos que html2canvas haga zoom o recorte el cuarto tratamiento
+        onclone: (clonedDoc) => {
+          const clonedElement = clonedDoc.getElementById('documento-reporte');
+          if (!clonedElement) return;
+
+          const clonedCanvases = clonedElement.querySelectorAll('canvas');
+          clonedCanvases.forEach((clonedCanvas, idx) => {
+            const info = imagenesHD[idx];
+            if (!info) return;
+
+            const img = clonedDoc.createElement('img');
+            img.src = info.dataUrl;
+            img.style.width = `${info.width}px`;
+            img.style.height = `${info.height}px`;
+            img.style.display = 'block';
+            img.style.maxWidth = '100%';
+            clonedCanvas.parentNode.replaceChild(img, clonedCanvas);
+          });
+        }
+      },
+      jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' },
+      pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] }
+    };
+  };
+
+  const exportarPDF = () => {
+    const elemento = document.getElementById('documento-reporte');
+    if (elemento) html2pdf().set(obtenerOpcionesPDF(elemento)).from(elemento).save();
+  };
+
+  const previsualizarPDF = () => {
+    const elemento = document.getElementById('documento-reporte');
+    if (elemento) {
+      html2pdf().set(obtenerOpcionesPDF(elemento)).from(elemento).output('bloburl').then(url => window.open(url, '_blank'));
+    }
+  };
 
   return (
-    <div style={{ padding: '10px', fontFamily: 'Arial, sans-serif', overflowX: 'auto' }}>
+    <div style={{ padding: '8px', fontFamily: 'Arial, sans-serif', width: '100%', boxSizing: 'border-box' }}>
       
-      {/* BOTONES DE ACCIÓN */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px', gap: '8px', flexWrap: 'wrap', maxWidth: '700px', margin: '0 auto 12px auto' }}>
+      {/* BOTONES DE ACCIÓN RESPONSIVOS */}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px', gap: '8px', flexWrap: 'wrap', width: '100%', maxWidth: '750px', margin: '0 auto 12px auto' }}>
         <button onClick={previsualizarPDF} style={{ backgroundColor: '#45B7D1', color: 'white', padding: '7px 14px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>👁️ Vista Previa</button>
         <button onClick={exportarPDF} style={{ backgroundColor: '#10b981', color: 'white', padding: '7px 14px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>📄 Descargar PDF</button>
       </div>
 
-      {/* ✅ ANCHO AJUSTADO A 700px PARA ENCAJAR PERFECTO EN HOJA A4 */}
+      {/* CONTENEDOR 100% RESPONSIVO */}
       <div 
         id="documento-reporte" 
         style={{ 
           backgroundColor: '#ffffff', 
           color: '#111827',
-          padding: '20px', 
+          padding: '16px', 
           border: '1px solid #d1d5db', 
-          width: '700px', 
+          width: '100%',
+          maxWidth: '750px', 
           margin: '0 auto',
           boxSizing: 'border-box'
         }}
@@ -333,8 +385,8 @@ const AnalisisEstadistico = ({
         
         {/* ENCABEZADO */}
         <div style={{ textAlign: 'center', marginBottom: '16px', borderBottom: '2px solid #000000', paddingBottom: '10px' }}>
-          <h2 style={{ margin: '0 0 6px 0', fontSize: '18px', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#000000' }}>Reporte Estadístico</h2>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '18px', fontSize: '12px', color: '#1f2937', flexWrap: 'wrap' }}>
+          <h2 style={{ margin: '0 0 6px 0', fontSize: '17px', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#000000' }}>Reporte Estadístico</h2>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', fontSize: '12px', color: '#1f2937', flexWrap: 'wrap' }}>
             <p style={{ margin: 0 }}>Cultivo: <strong>{nombreCultivo}</strong></p>
             <p style={{ margin: 0 }}>Mes: <strong>{nombreLote}</strong></p>
             <p style={{ margin: 0 }}>Año: <strong>{anio}</strong></p>
@@ -402,12 +454,12 @@ const AnalisisEstadistico = ({
 
         {/* SECCIÓN 3: GRÁFICOS */}
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', borderBottom: '1.5px solid #000', paddingBottom: '6px', marginBottom: '12px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', borderBottom: '1.5px solid #000', paddingBottom: '6px', marginBottom: '12px' }}>
             <h4 style={{ margin: 0, fontSize: '14px', color: '#000000' }}>3. Gráficos</h4>
             
-            <div data-html2canvas-ignore="true" style={{ display: 'flex', flexWrap: 'wrap', gap: '15px', fontSize: '12px' }}>
+            <div data-html2canvas-ignore="true" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '12px' }}>
               <div>
-                <label style={{ marginRight: '5px', fontWeight: 'bold' }}>Superior:</label>
+                <label style={{ marginRight: '4px', fontWeight: 'bold' }}>Superior:</label>
                 <select value={grafico1} onChange={(e) => setGrafico1(e.target.value)} style={{ padding: '3px 6px', fontSize: '12px' }}>
                   <option value="barras">Barras</option>
                   <option value="lineas">Líneas</option>
@@ -417,7 +469,7 @@ const AnalisisEstadistico = ({
                 </select>
               </div>
               <div>
-                <label style={{ marginRight: '5px', fontWeight: 'bold' }}>Inferior:</label>
+                <label style={{ marginRight: '4px', fontWeight: 'bold' }}>Inferior:</label>
                 <select value={grafico2} onChange={(e) => setGrafico2(e.target.value)} style={{ padding: '3px 6px', fontSize: '12px' }}>
                   <option value="barras">Barras</option>
                   <option value="lineas">Líneas</option>
@@ -430,10 +482,10 @@ const AnalisisEstadistico = ({
           </div>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '10px' }}>
-            <div style={{ width: '100%', breakInside: 'avoid', padding: '8px', border: '1px solid #f3f4f6', borderRadius: '4px' }}>
+            <div style={{ width: '100%', breakInside: 'avoid', padding: '6px', border: '1px solid #f3f4f6', borderRadius: '4px', boxSizing: 'border-box' }}>
               {renderGrafico(grafico1)}
             </div>
-            <div style={{ width: '100%', breakInside: 'avoid', padding: '8px', border: '1px solid #f3f4f6', borderRadius: '4px' }}>
+            <div style={{ width: '100%', breakInside: 'avoid', padding: '6px', border: '1px solid #f3f4f6', borderRadius: '4px', boxSizing: 'border-box' }}>
               {renderGrafico(grafico2)}
             </div>
           </div>
