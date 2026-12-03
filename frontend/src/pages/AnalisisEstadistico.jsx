@@ -17,6 +17,12 @@ import {
 import { BoxPlotController, BoxAndWiskers } from '@sgratzl/chartjs-chart-boxplot';
 import ChartDataLabels from 'chartjs-plugin-datalabels';
 
+// PARÁMETROS AJUSTABLES DE CALIDAD Y TAMAÑO EN PDF
+const CALIDAD_GRAFICOS = 3;    // 2 = Estándar | 3 = Alta Definición HD (Recomendado) | 4 = Ultra HD
+const ESCALA_PDF = 3;          // Nitidez general de tablas y textos en el PDF
+const ANCHO_GRAFICO_PDF = 700; // Ancho exacto (en px) para encajar en hoja A4 sin recortar tratamientos
+const ALTO_GRAFICO_PDF = 190;  // Alto (en px) para que ambos gráficos quepan en una sola hoja
+
 const pluginLetrasANOVA = {
   id: 'letrasAnova',
   afterDatasetsDraw(chart, args, options) {
@@ -148,56 +154,6 @@ const AnalisisEstadistico = ({
   const medias = resultados.datosTabla.map(d => d.media);
   const rangos = resultados.datosTabla.map(d => d.rango);
 
-  const chartOptionsGenericas = {
-    maintainAspectRatio: false,
-    animation: false,
-    plugins: { 
-      legend: { display: true, position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } 
-    },
-    scales: {
-      x: { ticks: { font: { size: 11 } } },
-      y: { ticks: { font: { size: 11 } } }
-    }
-  };
-
-  const chartDataBar = {
-    labels,
-    datasets: [
-      {
-        type: 'line', label: 'Media Global', data: Array(labels.length).fill(resultados.mediaGlobal),
-        borderColor: '#E74C3C', borderWidth: 1, borderDash: [5, 5], fill: false, pointRadius: 0, order: 1,
-        datalabels: { display: false } 
-      },
-      {
-        type: 'bar', label: 'Media del Tratamiento', data: medias,
-        backgroundColor: resultados.datosTabla.map((_, i) => colores[i % colores.length]),
-        borderColor: 'rgba(0,0,0,0.1)', borderWidth: 1, borderRadius: 2, order: 2,
-        datalabels: { display: true, color: '#ffffff', anchor: 'end', align: 'bottom', font: { weight: 'bold', size: 10 }, formatter: (v) => v.toFixed(2) }
-      }
-    ]
-  };
-
-  const chartDataLine = {
-    labels,
-    datasets: [
-      {
-        label: 'Tendencia de Medias', data: medias, borderColor: '#3498DB', backgroundColor: '#3498DB',
-        borderWidth: 2, fill: false, tension: 0.1,
-        datalabels: { display: true, align: 'top', font: { size: 10 }, formatter: (v) => v.toFixed(2) }
-      }
-    ]
-  };
-
-  const chartDataPie = {
-    labels,
-    datasets: [
-      {
-        data: medias, backgroundColor: resultados.datosTabla.map((_, i) => colores[i % colores.length]),
-        borderWidth: 1, datalabels: { display: true, color: '#fff', font: { weight: 'bold', size: 11 }, formatter: (v) => v.toFixed(2) }
-      }
-    ]
-  };
-
   const scatterValues = [];
   resultados.datosTabla.forEach(d => {
     const datosCrudos = resultados.tablaCrudos.find(t => t.id === d.id);
@@ -206,100 +162,328 @@ const AnalisisEstadistico = ({
     });
   });
 
-  const chartDataScatter = {
-    datasets: [
-      { label: 'Dispersión de Repeticiones', data: scatterValues, backgroundColor: '#E74C3C', pointRadius: 4, datalabels: { display: false } }
-    ]
+  // CONFIGURACIÓN UNIFICADA DE GRÁFICOS (Sirve tanto para pantalla como para el PDF en HD)
+  const obtenerConfigChart = (tipo, paraPDF = false) => {
+    const opcionesBase = {
+      responsive: !paraPDF,
+      maintainAspectRatio: false,
+      devicePixelRatio: CALIDAD_GRAFICOS,
+      animation: false,
+      plugins: { 
+        legend: { 
+          display: true, 
+          position: 'bottom', 
+          labels: { boxWidth: 12, color: '#111827', font: { size: 11, family: 'Arial' } } 
+        } 
+      },
+      scales: {
+        x: { ticks: { color: '#111827', font: { size: 11, family: 'Arial' } } },
+        y: { ticks: { color: '#111827', font: { size: 11, family: 'Arial' } } }
+      }
+    };
+
+    switch (tipo) {
+      case 'barras':
+        return {
+          type: 'bar',
+          data: {
+            labels: [...labels],
+            datasets: [
+              {
+                type: 'line',
+                label: 'Media Global',
+                data: Array(labels.length).fill(resultados.mediaGlobal),
+                borderColor: '#E74C3C',
+                borderWidth: 1.5,
+                borderDash: [5, 5],
+                fill: false,
+                pointRadius: 0,
+                order: 1,
+                datalabels: { display: false } 
+              },
+              {
+                type: 'bar',
+                label: 'Media del Tratamiento',
+                data: [...medias],
+                backgroundColor: resultados.datosTabla.map((_, i) => colores[i % colores.length]),
+                borderColor: 'rgba(0,0,0,0.15)',
+                borderWidth: 1,
+                borderRadius: 2,
+                order: 2,
+                datalabels: {
+                  display: true,
+                  color: '#ffffff',
+                  anchor: 'end',
+                  align: 'bottom',
+                  font: { weight: 'bold', size: 10 },
+                  formatter: (v) => v.toFixed(2)
+                }
+              }
+            ]
+          },
+          options: {
+            ...opcionesBase,
+            plugins: {
+              ...opcionesBase.plugins,
+              letrasAnova: { letras: [...rangos] }
+            },
+            scales: {
+              y: { ...opcionesBase.scales.y, beginAtZero: true, suggestedMax: Math.max(...medias) * 1.18 },
+              x: { ...opcionesBase.scales.x, grid: { display: false } }
+            }
+          }
+        };
+
+      case 'lineas':
+        return {
+          type: 'line',
+          data: {
+            labels: [...labels],
+            datasets: [
+              {
+                label: 'Tendencia de Medias',
+                data: [...medias],
+                borderColor: '#3498DB',
+                backgroundColor: '#3498DB',
+                borderWidth: 2,
+                fill: false,
+                tension: 0.1,
+                pointRadius: 4,
+                datalabels: {
+                  display: true,
+                  align: 'top',
+                  color: '#111827',
+                  font: { weight: 'bold', size: 10 },
+                  formatter: (v) => v.toFixed(2)
+                }
+              }
+            ]
+          },
+          options: {
+            ...opcionesBase,
+            scales: {
+              y: { ...opcionesBase.scales.y, beginAtZero: true, suggestedMax: Math.max(...medias) * 1.15 },
+              x: { ...opcionesBase.scales.x, grid: { display: false } }
+            }
+          }
+        };
+
+      case 'sectores':
+        return {
+          type: 'pie',
+          data: {
+            labels: [...labels],
+            datasets: [
+              {
+                data: [...medias],
+                backgroundColor: resultados.datosTabla.map((_, i) => colores[i % colores.length]),
+                borderColor: '#ffffff',
+                borderWidth: 1.5,
+                datalabels: {
+                  display: true,
+                  color: '#fff',
+                  font: { weight: 'bold', size: 11 },
+                  formatter: (v) => v.toFixed(2)
+                }
+              }
+            ]
+          },
+          options: {
+            responsive: !paraPDF,
+            maintainAspectRatio: false,
+            devicePixelRatio: CALIDAD_GRAFICOS,
+            animation: false,
+            plugins: {
+              legend: { position: 'right', labels: { color: '#111827', font: { size: 11 } } }
+            }
+          }
+        };
+
+      case 'dispersion':
+        return {
+          type: 'scatter',
+          data: {
+            datasets: [
+              {
+                label: 'Dispersión de Repeticiones',
+                data: scatterValues.map(p => ({ ...p })),
+                backgroundColor: '#E74C3C',
+                pointRadius: 4,
+                datalabels: { display: false }
+              }
+            ]
+          },
+          options: {
+            ...opcionesBase,
+            scales: {
+              x: { type: 'category', labels: [...labels], grid: { display: false }, ticks: { color: '#111827', font: { size: 11 } } },
+              y: { beginAtZero: true, grid: { color: '#f3f4f6' }, ticks: { color: '#111827', font: { size: 11 } } }
+            }
+          }
+        };
+
+      case 'boxplot':
+        return {
+          type: 'boxplot',
+          data: {
+            labels: [...labels],
+            datasets: [
+              {
+                label: 'Distribución',
+                data: resultados.datosTabla.map(d =>
+                  resultados.tablaCrudos.find(t => t.id === d.id).valores.filter(v => v !== undefined && v !== null)
+                ),
+                backgroundColor: 'rgba(52, 152, 219, 0.4)',
+                borderColor: '#2980B9',
+                borderWidth: 1.5,
+                outlierRadius: 3,
+                itemRadius: 2
+              }
+            ]
+          },
+          options: {
+            ...opcionesBase,
+            scales: {
+              x: { ...opcionesBase.scales.x, grid: { display: false } },
+              y: { ...opcionesBase.scales.y, beginAtZero: true }
+            }
+          }
+        };
+
+      default:
+        return null;
+    }
+  };
+
+  // DIBUJA EL GRÁFICO CON EL ANCHO COMPLETO DE LA HOJA A4 PARA QUE SALGAN LOS 4 TRATAMIENTOS
+  const generarImagenGraficoPDF = (tipo) => {
+    const config = obtenerConfigChart(tipo, true);
+    if (!config) return null;
+
+    const contenedorTemp = document.createElement('div');
+    contenedorTemp.style.position = 'fixed';
+    contenedorTemp.style.left = '-9999px';
+    contenedorTemp.style.top = '0';
+    contenedorTemp.style.width = `${ANCHO_GRAFICO_PDF}px`;
+    contenedorTemp.style.height = `${ALTO_GRAFICO_PDF}px`;
+    contenedorTemp.style.backgroundColor = '#ffffff';
+
+    const canvasTemp = document.createElement('canvas');
+    canvasTemp.style.width = `${ANCHO_GRAFICO_PDF}px`;
+    canvasTemp.style.height = `${ALTO_GRAFICO_PDF}px`;
+    canvasTemp.width = ANCHO_GRAFICO_PDF;
+    canvasTemp.height = ALTO_GRAFICO_PDF;
+
+    contenedorTemp.appendChild(canvasTemp);
+    document.body.appendChild(contenedorTemp);
+
+    let dataUrl = null;
+    try {
+      const chartTemp = new ChartJS(canvasTemp, config);
+      chartTemp.update('none');
+      dataUrl = canvasTemp.toDataURL('image/png', 1.0);
+      chartTemp.destroy();
+    } finally {
+      document.body.removeChild(contenedorTemp);
+    }
+
+    return dataUrl;
   };
 
   const renderGrafico = (tipo) => {
     const alturaGrafico = '200px'; 
     const estiloParrafo = { fontSize: '10px', color: '#4b5563', margin: '5px 0 0 0', textAlign: 'justify', lineHeight: '1.2' };
     const estiloTitulo = { textAlign: 'center', fontSize: '12px', fontWeight: 'bold', margin: '0 0 8px 0' };
-
     const canvasKey = `grafico-${tipo}-${nombreVariable.replace(/\s+/g, '')}`;
+    const config = obtenerConfigChart(tipo, false);
 
-    switch(tipo) {
-      case 'barras':
-        return (
-          <>
-            <p style={estiloTitulo}>Análisis de Medias (Tukey)</p>
-            <div style={{ height: alturaGrafico }}>
-              <Bar key={canvasKey} data={chartDataBar} options={{...chartOptionsGenericas, plugins: { ...chartOptionsGenericas.plugins, letrasAnova: { letras: rangos } }, scales: { y: { ...chartOptionsGenericas.scales.y, beginAtZero: true, suggestedMax: Math.max(...medias) * 1.15 }, x: { ...chartOptionsGenericas.scales.x, grid: { display: false } } }}} />
-            </div>
-            <p style={estiloParrafo}><strong>Nota:</strong> Letras iguales = sin diferencias significativas.</p>
-          </>
-        );
-      case 'lineas':
-        return (
-          <>
-            <p style={estiloTitulo}>Tendencia de Medias</p>
-            <div style={{ height: alturaGrafico }}>
-              <Line key={canvasKey} data={chartDataLine} options={{...chartOptionsGenericas, scales: { y: { ...chartOptionsGenericas.scales.y, beginAtZero: true }, x: { ...chartOptionsGenericas.scales.x, grid: { display: false } } }}} />
-            </div>
-            <p style={estiloParrafo}><strong>Nota:</strong> Evolución de las medias a lo largo de los tratamientos.</p>
-          </>
-        );
-      case 'sectores':
-        return (
-          <>
-            <p style={estiloTitulo}>Proporción de Medias</p>
-            <div style={{ height: alturaGrafico, display: 'flex', justifyContent: 'center' }}>
-              <Pie key={canvasKey} data={chartDataPie} options={{ maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { font: { size: 11 } } } } }} />
-            </div>
-            <p style={estiloParrafo}><strong>Nota:</strong> Proporción de cada tratamiento respecto al total.</p>
-          </>
-        );
-      case 'dispersion':
-        return (
-          <>
-            <p style={estiloTitulo}>Dispersión de Repeticiones</p>
-            <div style={{ height: alturaGrafico }}>
-              <Scatter key={canvasKey} data={chartDataScatter} options={{...chartOptionsGenericas, scales: { x: { type: 'category', labels: labels, grid: { display: false }, ticks: { font: { size: 11 } } }, y: { beginAtZero: true, grid: { color: '#f3f4f6' }, ticks: { font: { size: 11 } } } }}} />
-            </div>
-            <p style={estiloParrafo}><strong>Nota:</strong> Dispersión real de los datos recolectados.</p>
-          </>
-        );
-      case 'boxplot':
-        return (
-          <>
-            <p style={estiloTitulo}>Variabilidad (Boxplot)</p>
-            <div style={{ height: alturaGrafico }}>
-              <Chart key={canvasKey} type="boxplot" data={{ labels, datasets: [{ label: 'Distribución', data: resultados.datosTabla.map(d => resultados.tablaCrudos.find(t => t.id === d.id).valores.filter(v => v !== undefined && v !== null)), backgroundColor: 'rgba(52, 152, 219, 0.4)', borderColor: '#2980B9', borderWidth: 1, outlierRadius: 3, itemRadius: 2 }] }} options={{...chartOptionsGenericas, scales: { x: { ...chartOptionsGenericas.scales.x, grid: { display: false } }, y: { ...chartOptionsGenericas.scales.y, beginAtZero: true } }}} />
-            </div>
-            <p style={estiloParrafo}><strong>Nota:</strong> Muestra la dispersión y la mediana de los datos.</p>
-          </>
-        );
-      default: return null;
-    }
+    if (!config) return null;
+
+    const textos = {
+      barras: { titulo: 'Análisis de Medias (Tukey)', nota: 'Letras iguales = sin diferencias significativas.' },
+      lineas: { titulo: 'Tendencia de Medias', nota: 'Evolución de las medias a lo largo de los tratamientos.' },
+      sectores: { titulo: 'Proporción de Medias', nota: 'Proporción de cada tratamiento respecto al total.' },
+      dispersion: { titulo: 'Dispersión de Repeticiones', nota: 'Dispersión real de los datos recolectados.' },
+      boxplot: { titulo: 'Variabilidad (Boxplot)', nota: 'Muestra la dispersión y la mediana de los datos.' }
+    };
+
+    return (
+      <>
+        <p style={estiloTitulo}>{textos[tipo].titulo}</p>
+        <div
+          className="contenedor-grafico-pdf"
+          style={{ height: alturaGrafico, width: '100%', display: 'flex', justifyContent: 'center' }}
+        >
+          {tipo === 'barras' && <Bar key={canvasKey} data={config.data} options={config.options} />}
+          {tipo === 'lineas' && <Line key={canvasKey} data={config.data} options={config.options} />}
+          {tipo === 'sectores' && <Pie key={canvasKey} data={config.data} options={config.options} />}
+          {tipo === 'dispersion' && <Scatter key={canvasKey} data={config.data} options={config.options} />}
+          {tipo === 'boxplot' && <Chart key={canvasKey} type="boxplot" data={config.data} options={config.options} />}
+        </div>
+        <p style={estiloParrafo}><strong>Nota:</strong> {textos[tipo].nota}</p>
+      </>
+    );
   };
 
-  // 🔥 MODIFICADO: Configuraciones avanzadas para alta calidad en PDF
-  const obtenerOpcionesPDF = () => ({
-    margin:       [0.4, 0.4, 0.4, 0.4], // Márgenes más amplios y parejos [arriba, derecha, abajo, izquierda]
-    filename:     `Reporte_Estadistico.pdf`,
-    image:        { type: 'png' }, // PNG mantiene mucho mejor la nitidez que JPEG
-    html2canvas:  { 
-      scale: 4, // 🚀 Aumenta radicalmente la resolución para evitar lo borroso
-      useCORS: true, 
-      letterRendering: true,
-      windowWidth: 850 // 🚀 Obliga a generar el layout con este ancho, evitando deformaciones
-    },
-    jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' }
-  });
+  // CONFIGURACIÓN DEL PDF: REEMPLAZA LOS CANVAS POR IMÁGENES HD CON LOS 4 TRATAMIENTOS
+  const obtenerOpcionesPDF = () => {
+    const imagenesHD = [
+      generarImagenGraficoPDF(grafico1),
+      generarImagenGraficoPDF(grafico2)
+    ];
+
+    return {
+      margin:       [0.3, 0.35, 0.3, 0.35],
+      filename:     `Reporte_Estadistico.pdf`,
+      image:        { type: 'png', quality: 1 },
+      html2canvas:  { 
+        scale: ESCALA_PDF,
+        useCORS: true, 
+        backgroundColor: '#ffffff',
+        windowWidth: 820,
+        scrollY: 0,
+        onclone: (clonedDoc) => {
+          const clonedReport = clonedDoc.getElementById('documento-reporte');
+          if (!clonedReport) return;
+
+          clonedReport.style.width = '730px';
+          clonedReport.style.maxWidth = '730px';
+
+          const contenedores = clonedReport.querySelectorAll('.contenedor-grafico-pdf');
+          contenedores.forEach((contenedor, idx) => {
+            const imgDataUrl = imagenesHD[idx];
+            if (!imgDataUrl) return;
+
+            contenedor.innerHTML = '';
+            contenedor.style.height = 'auto';
+            contenedor.style.display = 'block';
+
+            const img = clonedDoc.createElement('img');
+            img.src = imgDataUrl;
+            img.style.width = '100%';
+            img.style.height = 'auto';
+            img.style.display = 'block';
+            contenedor.appendChild(img);
+          });
+        }
+      },
+      jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' },
+      pagebreak:    { mode: ['css', 'legacy'], avoid: ['.no-cortar'] }
+    };
+  };
 
   const exportarPDF = () => html2pdf().set(obtenerOpcionesPDF()).from(document.getElementById('documento-reporte')).save();
   const previsualizarPDF = () => html2pdf().set(obtenerOpcionesPDF()).from(document.getElementById('documento-reporte')).output('bloburl').then(url => window.open(url, '_blank'));
 
   return (
-    <div style={{ padding: '10px', fontFamily: 'Arial, sans-serif' }}>
+    <div style={{ padding: '10px', fontFamily: 'Arial, sans-serif', width: '100%', boxSizing: 'border-box' }}>
       
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
         <button onClick={previsualizarPDF} style={{ backgroundColor: '#45B7D1', color: 'white', padding: '6px 12px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>👁️ Vista Previa</button>
         <button onClick={exportarPDF} style={{ backgroundColor: '#10b981', color: 'white', padding: '6px 12px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>📄 PDF</button>
       </div>
 
-      <div id="documento-reporte" style={{ backgroundColor: 'white', padding: '15px', border: '1px solid #d1d5db', maxWidth: '100%' }}>
+      <div id="documento-reporte" style={{ backgroundColor: 'white', padding: '15px', border: '1px solid #d1d5db', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
         
         <div style={{ textAlign: 'center', marginBottom: '12px', borderBottom: '2px solid black', paddingBottom: '8px' }}>
           <h2 style={{ margin: '0 0 4px 0', fontSize: '16px', textTransform: 'uppercase' }}>Reporte Estadístico</h2>
@@ -311,7 +495,7 @@ const AnalisisEstadistico = ({
           </div>
         </div>
 
-        <div style={{ marginBottom: '15px', overflowX: 'auto' }}>
+        <div className="no-cortar" style={{ marginBottom: '14px', overflowX: 'auto', breakInside: 'avoid', pageBreakInside: 'avoid' }}>
           <h4 style={{ margin: '0 0 6px 0', fontSize: '13px' }}>1. Datos de Campo</h4>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', minWidth: '400px' }}>
             <thead>
@@ -335,7 +519,7 @@ const AnalisisEstadistico = ({
           </table>
         </div>
 
-        <div style={{ marginBottom: '15px', overflowX: 'auto' }}>
+        <div className="no-cortar" style={{ marginBottom: '14px', overflowX: 'auto', breakInside: 'avoid', pageBreakInside: 'avoid' }}>
           <h4 style={{ margin: '0 0 6px 0', fontSize: '13px' }}>2. Comparación de Medias</h4>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', minWidth: '350px' }}>
             <thead>
@@ -395,9 +579,9 @@ const AnalisisEstadistico = ({
             </div>
           </div>
           
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '10px' }}>
-            <div style={{ width: '100%', overflowX: 'auto' }}>{renderGrafico(grafico1)}</div>
-            <div style={{ width: '100%', overflowX: 'auto' }}>{renderGrafico(grafico2)}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '8px' }}>
+            <div className="no-cortar" style={{ width: '100%', breakInside: 'avoid', pageBreakInside: 'avoid' }}>{renderGrafico(grafico1)}</div>
+            <div className="no-cortar" style={{ width: '100%', breakInside: 'avoid', pageBreakInside: 'avoid' }}>{renderGrafico(grafico2)}</div>
           </div>
         </div>
 
