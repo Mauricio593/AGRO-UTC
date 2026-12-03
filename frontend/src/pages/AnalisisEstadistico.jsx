@@ -148,11 +148,10 @@ const AnalisisEstadistico = ({
   const medias = resultados.datosTabla.map(d => d.media);
   const rangos = resultados.datosTabla.map(d => d.rango);
 
-  // 🚀 MEJORA DE NITIDEZ: devicePixelRatio: 3 renderiza el canvas en alta resolución
+  // ✅ CORREGIDO: Sin devicePixelRatio forzado para evitar que html2canvas recorte el gráfico
   const chartOptionsGenericas = {
     responsive: true,
     maintainAspectRatio: false,
-    devicePixelRatio: 3, 
     animation: false,
     plugins: { 
       legend: { 
@@ -259,7 +258,6 @@ const AnalisisEstadistico = ({
                 options={{ 
                   responsive: true,
                   maintainAspectRatio: false, 
-                  devicePixelRatio: 3, 
                   animation: false,
                   plugins: { legend: { position: 'right', labels: { color: '#111827', font: { size: 11 } } } } 
                 }} 
@@ -292,19 +290,19 @@ const AnalisisEstadistico = ({
     }
   };
 
-  // 🚀 CONFIGURACIÓN OPTIMIZADA PARA MÁXIMA NITIDEZ EN PDF Y VISTA PREVIA
+  // ✅ CONFIGURACIÓN BALANCEADA: Nitidez sin recortar los gráficos
   const obtenerOpcionesPDF = () => ({
     margin:       [0.4, 0.4, 0.4, 0.4],
     filename:     `Reporte_${nombreVariable.replace(/\s+/g, '_')}.pdf`,
     image:        { type: 'png', quality: 1 },
     html2canvas:  { 
-      scale: 3, // Alta definición óptima sin distorsión
+      scale: 2, 
       useCORS: true, 
       backgroundColor: '#ffffff',
       scrollY: 0
     },
     jsPDF:        { unit: 'in', format: 'a4', orientation: 'portrait' },
-    pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] } // Evita cortar tablas o gráficos
+    pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] }
   });
 
   const exportarPDF = () => html2pdf().set(obtenerOpcionesPDF()).from(document.getElementById('documento-reporte')).save();
@@ -314,20 +312,20 @@ const AnalisisEstadistico = ({
     <div style={{ padding: '10px', fontFamily: 'Arial, sans-serif', overflowX: 'auto' }}>
       
       {/* BOTONES DE ACCIÓN */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px', gap: '8px', flexWrap: 'wrap', maxWidth: '750px', margin: '0 auto 12px auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px', gap: '8px', flexWrap: 'wrap', maxWidth: '700px', margin: '0 auto 12px auto' }}>
         <button onClick={previsualizarPDF} style={{ backgroundColor: '#45B7D1', color: 'white', padding: '7px 14px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>👁️ Vista Previa</button>
         <button onClick={exportarPDF} style={{ backgroundColor: '#10b981', color: 'white', padding: '7px 14px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '12px' }}>📄 Descargar PDF</button>
       </div>
 
-      {/* CONTENEDOR DEL REPORTE CON ANCHO FIJO PROPORCIONAL A HOJA A4 */}
+      {/* ✅ ANCHO AJUSTADO A 700px PARA ENCAJAR PERFECTO EN HOJA A4 */}
       <div 
         id="documento-reporte" 
         style={{ 
           backgroundColor: '#ffffff', 
           color: '#111827',
-          padding: '24px', 
+          padding: '20px', 
           border: '1px solid #d1d5db', 
-          width: '750px', 
+          width: '700px', 
           margin: '0 auto',
           boxSizing: 'border-box'
         }}
